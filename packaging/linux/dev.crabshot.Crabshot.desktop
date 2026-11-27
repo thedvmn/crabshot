@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Crabshot
+GenericName=Screenshot Tool
+Comment=Capture and annotate screen regions
+Exec=crabshot
+Icon=dev.crabshot.Crabshot
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;annotate;
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

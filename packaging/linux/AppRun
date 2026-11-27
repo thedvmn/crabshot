@@ -1,0 +1,31 @@
+#!/bin/sh
+# Entry point of the AppImage. `--install` adds the desktop entry and icon to the user's
+# menu, pointing at this AppImage; the capture shortcut needs that entry, because the
+# desktop identifies the app by it. `--uninstall` removes them again.
+set -eu
+
+here=$(dirname "$(readlink -f "$0")")
+app_id=dev.crabshot.Crabshot
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+entry=$data/applications/$app_id.desktop
+icon=$data/icons/hicolor/scalable/apps/$app_id.svg
+
+case "${1:-}" in
+    --install)
+        [ -n "${APPIMAGE:-}" ] || { echo "--install only works from the AppImage" >&2; exit 1; }
+        mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
+        sed "s|^Exec=crabshot$|Exec=\"$APPIMAGE\"|" "$here/$app_id.desktop" > "$entry"
+        cp "$here/$app_id.svg" "$icon"
+        command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$entry")" || true
+        echo "Installed $entry (runs $APPIMAGE). Move the AppImage? Run --install again."
+        exit 0
+        ;;
+    --uninstall)
+        rm -f "$entry" "$icon"
+        echo "Removed $entry and $icon"
+        exit 0
+        ;;
+esac
+
+export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/usr/bin/crabshot" "$@"

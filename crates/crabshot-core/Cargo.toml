@@ -1,0 +1,11 @@
+[package]
+name = "crabshot-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Platform-independent geometry, document model, history and rendering for Crabshot"
+
+[dependencies]
+cosmic-text.workspace = true
+tiny-skia.workspace = true

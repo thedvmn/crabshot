@@ -1,0 +1,21 @@
+[package]
+name = "crabshot-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "GPUI overlay for region selection and annotation"
+
+[dependencies]
+anyhow.workspace = true
+crabshot-capture.workspace = true
+crabshot-core.workspace = true
+gpui.workspace = true
+image.workspace = true
+log.workspace = true
+serde.workspace = true
+tiny-skia.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
