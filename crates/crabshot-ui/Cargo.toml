@@ -17,5 +17,9 @@ serde.workspace = true
 tiny-skia.workspace = true
 uuid.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 toml.workspace = true

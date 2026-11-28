@@ -284,6 +284,8 @@ impl Session {
             .find(|r| r.contains(p))
     }
 
+    /// The handle a press at `p` grabs to resize the selection: one of the drawn handles,
+    /// or else an edge (or two, near a corner) within `tolerance` of the pointer.
     fn selection_handle_at(&self, p: Point) -> Option<Handle> {
         let sel = self.selection()?;
         let radius = self.handle_radius();
@@ -291,6 +293,7 @@ impl Session {
             .into_iter()
             .find(|(_, at)| at.distance(p) <= radius)
             .map(|(h, _)| h)
+            .or_else(|| edge_handle(sel, p, self.tolerance()))
     }
 
     // --- pointer input, in canvas pixels -------------------------------------------------
@@ -661,23 +664,25 @@ impl Session {
         if self.editing_text.is_some() {
             return CursorStyle::IBeam;
         }
-        match self.hit_at(p) {
-            Some(hit) => match hit.part {
-                HitPart::Handle(h) => handle_cursor(h),
-                HitPart::Body => CursorStyle::OpenHand,
-            },
-            None => {
-                if let Some(h) = self.selection_handle_at(p) {
-                    handle_cursor(h)
-                } else if !selection.contains(p) {
-                    CursorStyle::Crosshair
-                } else {
-                    match self.tool {
-                        None => CursorStyle::OpenHand,
-                        Some(Tool::Text) => CursorStyle::IBeam,
-                        Some(_) => CursorStyle::Crosshair,
-                    }
-                }
+        // Same precedence as `pointer_down`.
+        let hit = self.hit_at(p);
+        if let Some(Hit {
+            part: HitPart::Handle(h),
+            ..
+        }) = hit
+        {
+            handle_cursor(h)
+        } else if let Some(h) = self.selection_handle_at(p) {
+            handle_cursor(h)
+        } else if hit.is_some() {
+            CursorStyle::OpenHand
+        } else if !selection.contains(p) {
+            CursorStyle::Crosshair
+        } else {
+            match self.tool {
+                None => CursorStyle::OpenHand,
+                Some(Tool::Text) => CursorStyle::IBeam,
+                Some(_) => CursorStyle::Crosshair,
             }
         }
     }
@@ -1140,6 +1145,38 @@ pub fn rect_handles(rect: Rect) -> Vec<(Handle, Point)> {
     ShapeKind::Blur { rect, radius: 0.0 }.handles()
 }
 
+/// The handle for the edges of `rect` within `tolerance` of `p`: the left or right edge
+/// resizes horizontally, the top or bottom vertically, and two at once (near a corner)
+/// both ways. On a selection thinner than the band, the nearer edge wins.
+fn edge_handle(rect: Rect, p: Point, tolerance: f32) -> Option<Handle> {
+    let within = |a: f32, lo: f32, hi: f32| a >= lo - tolerance && a <= hi + tolerance;
+    if !within(p.x, rect.left(), rect.right()) || !within(p.y, rect.top(), rect.bottom()) {
+        return None;
+    }
+    let nearer = |a: f32, start: f32, end: f32| {
+        let (to_start, to_end) = ((a - start).abs(), (a - end).abs());
+        match (to_start <= tolerance, to_end <= tolerance) {
+            (false, false) => None,
+            (true, false) => Some(false),
+            (false, true) => Some(true),
+            (true, true) => Some(to_end < to_start),
+        }
+    };
+    let x = nearer(p.x, rect.left(), rect.right());
+    let y = nearer(p.y, rect.top(), rect.bottom());
+    Some(match (x, y) {
+        (None, None) => return None,
+        (Some(false), None) => Handle::Left,
+        (Some(true), None) => Handle::Right,
+        (None, Some(false)) => Handle::Top,
+        (None, Some(true)) => Handle::Bottom,
+        (Some(false), Some(false)) => Handle::TopLeft,
+        (Some(true), Some(false)) => Handle::TopRight,
+        (Some(false), Some(true)) => Handle::BottomLeft,
+        (Some(true), Some(true)) => Handle::BottomRight,
+    })
+}
+
 fn reshape(kind: &mut ShapeKind, start: Point, end: Point) {
     match kind {
         ShapeKind::Rect { rect, .. }
@@ -1194,4 +1231,53 @@ fn bgra_image(width: u32, height: u32, mut rgba: Vec<u8>) -> Arc<RenderImage> {
     }
     let buffer = RgbaImage::from_raw(width, height, rgba).expect("buffer matches dimensions");
     Arc::new(RenderImage::new(vec![Frame::new(buffer)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEL: Rect = Rect {
+        origin: Point::new(100.0, 100.0),
+        size: crabshot_core::geometry::Size::new(200.0, 100.0),
+    };
+
+    #[test]
+    fn edges_resize_along_their_own_axis() {
+        let at = |x, y| edge_handle(SEL, Point::new(x, y), 5.0);
+        assert_eq!(at(300.0, 130.0), Some(Handle::Right));
+        assert_eq!(at(303.0, 170.0), Some(Handle::Right));
+        assert_eq!(at(97.0, 150.0), Some(Handle::Left));
+        assert_eq!(at(140.0, 102.0), Some(Handle::Top));
+        assert_eq!(at(250.0, 199.0), Some(Handle::Bottom));
+    }
+
+    #[test]
+    fn near_two_edges_is_a_corner() {
+        let at = |x, y| edge_handle(SEL, Point::new(x, y), 5.0);
+        assert_eq!(at(103.0, 96.0), Some(Handle::TopLeft));
+        assert_eq!(at(298.0, 203.0), Some(Handle::BottomRight));
+    }
+
+    #[test]
+    fn away_from_the_edges_is_nothing() {
+        let at = |x, y| edge_handle(SEL, Point::new(x, y), 5.0);
+        assert_eq!(at(200.0, 150.0), None);
+        assert_eq!(at(310.0, 150.0), None);
+        // In line with the right edge, but beyond its end.
+        assert_eq!(at(300.0, 220.0), None);
+    }
+
+    #[test]
+    fn on_a_thin_selection_the_nearer_edge_wins() {
+        let thin = Rect::new(100.0, 100.0, 4.0, 100.0);
+        assert_eq!(
+            edge_handle(thin, Point::new(100.5, 150.0), 5.0),
+            Some(Handle::Left)
+        );
+        assert_eq!(
+            edge_handle(thin, Point::new(103.9, 150.0), 5.0),
+            Some(Handle::Right)
+        );
+    }
 }

@@ -49,55 +49,186 @@ pub fn staged_backdrop(mut set: crabshot_capture::CaptureSet) -> crabshot_captur
     set
 }
 
-/// A region with a few annotations, a highlighter mark among them, and both bars, for the
-/// README.
+/// A wide region showing every tool and several of their options, with both bars, for the
+/// README. Over a transparent backdrop, so labels use colours that read on light and dark
+/// pages alike.
 async fn readme(session: &Entity<Session>, cx: &AsyncApp) {
-    use crabshot_core::document::Color;
+    use crabshot_core::document::{Color, StepShape, StrokePattern};
+    use crabshot_ui::{ColorSlot, Toggle};
+    const RED: Color = Color::rgb(0xef4444);
+    const BLUE: Color = Color::rgb(0x3b82f6);
+    const GREEN: Color = Color::rgb(0x22c55e);
+    const ORANGE: Color = Color::rgb(0xf97316);
+    const WHITE: Color = Color::rgb(0xffffff);
+    const SHADE: Color = Color::rgb(0x0c0a09).with_alpha(0xd9);
+
     let monitor = first_monitor(session, cx);
     let at = |x: f32, y: f32| monitor.origin + Point::new(200.0 + x, 200.0 + y);
-
-    drag(session, cx, at(0.0, 0.0), at(329.0, 329.0));
-
-    with(session, cx, |s, cx| s.set_tool(Tool::Rect, cx));
-    drag(session, cx, at(70.0, 22.0), at(306.0, 74.0));
-    with(session, cx, |s, cx| {
-        s.set_tool(Tool::Ellipse, cx);
-        s.set_color(crabshot_ui::ColorSlot::Primary, Color::rgb(0x3b82f6), cx);
-    });
-    drag(session, cx, at(70.0, 96.0), at(306.0, 168.0));
-    with(session, cx, |s, cx| {
-        s.set_tool(Tool::Highlighter, cx);
-        s.update_settings(cx, |st| st.set_size(Tool::Highlighter, 30.0));
-    });
-    with(session, cx, |s, cx| {
-        s.pointer_down(at(85.0, 209.0), 1, false, cx);
-        s.pointer_move(at(291.0, 210.0), true, cx);
-        s.pointer_up(cx);
-        s.set_color(crabshot_ui::ColorSlot::Primary, Color::rgb(0xef4444), cx);
-        s.set_tool(Tool::Step, cx);
-    });
-    for y in [48.0, 132.0, 209.0] {
+    let tool = |tool: Tool| with(session, cx, |s, cx| s.set_tool(tool, cx));
+    let color = |c: Color| with(session, cx, |s, cx| s.set_color(ColorSlot::Primary, c, cx));
+    let settings = |f: &dyn Fn(&mut crabshot_ui::ToolSettings)| {
+        with(session, cx, |s, cx| s.update_settings(cx, |st| f(st)))
+    };
+    let click = |p: Point| {
         with(session, cx, |s, cx| {
-            s.pointer_down(at(36.0, y), 1, false, cx);
+            s.pointer_down(p, 1, false, cx);
             s.pointer_up(cx);
-        });
+        })
+    };
+    let stroke = |points: Vec<Point>, shift: bool| {
+        with(session, cx, |s, cx| {
+            s.pointer_down(points[0], 1, false, cx);
+            for p in &points[1..] {
+                s.pointer_move(*p, shift, cx);
+            }
+            s.pointer_up(cx);
+        })
+    };
+    // Types `content` at `p` and returns the text's bounds.
+    let text = |p: Point, content: &str| -> Rect {
+        cx.update(|cx| {
+            session.update(cx, |s, cx| {
+                s.pointer_down(p, 1, false, cx);
+                s.pointer_up(cx);
+                s.type_text(content, cx);
+                s.finish_text(cx);
+                s.selected = None;
+                let bounds = s.doc().shapes().last().map(|shape| shape.kind.bounds());
+                bounds.unwrap_or_default()
+            })
+        })
+    };
+    // Covers the part of `bounds` right of `from` (0–1 of its width) with the current tool.
+    // The drag starts just outside the text, so it doesn't grab the text instead.
+    let cover = |bounds: Rect, from: f32| {
+        let left = bounds.left() + bounds.size.width * from;
+        drag(
+            session,
+            cx,
+            Point::new(left, bounds.top() - 8.0),
+            Point::new(bounds.right() + 6.0, bounds.bottom() + 6.0),
+        );
+        with(session, cx, |s, _| s.selected = None);
+    };
+
+    drag(session, cx, at(0.0, 0.0), at(783.0, 379.0));
+
+    // Left: a numbered list of the shape tools.
+    tool(Tool::Rect);
+    drag(session, cx, at(84.0, 30.0), at(244.0, 82.0));
+    tool(Tool::Ellipse);
+    color(BLUE);
+    drag(session, cx, at(84.0, 112.0), at(244.0, 168.0));
+    tool(Tool::Highlighter);
+    settings(&|st| st.set_size(Tool::Highlighter, 30.0));
+    stroke(vec![at(98.0, 224.0), at(230.0, 225.0)], true);
+    tool(Tool::Pen);
+    color(GREEN);
+    stroke(
+        (0..=160)
+            .map(|i| {
+                let t = i as f32;
+                at(88.0 + t, 308.0 + (t / 13.0).sin() * 14.0)
+            })
+            .collect(),
+        false,
+    );
+    tool(Tool::Step);
+    color(RED);
+    for y in [56.0, 140.0, 224.0] {
+        click(at(44.0, y));
     }
-    with(session, cx, |s, cx| s.set_tool(Tool::Line, cx));
-    drag(session, cx, at(236.0, 290.0), at(186.0, 236.0));
+    settings(&|st| st.step_shape = StepShape::Square);
+    color(ORANGE);
+    click(at(44.0, 308.0));
+    settings(&|st| st.step_shape = StepShape::Circle);
+
+    // Middle: a filled box, a labelled arrow and a dashed measurement.
+    tool(Tool::Rect);
+    settings(&|st| {
+        st.set_toggle(Toggle::Fill, true);
+        st.fill_color = ORANGE.with_alpha(0x4d);
+    });
+    drag(session, cx, at(296.0, 30.0), at(500.0, 120.0));
+    settings(&|st| st.set_toggle(Toggle::Fill, false));
+    tool(Tool::Text);
+    settings(&|st| {
+        st.text_background = true;
+        st.background_color = RED;
+        st.primary = WHITE;
+        st.set_size(Tool::Text, 32.0);
+    });
+    let label = text(at(330.0, 240.0), "Crabshot");
+    tool(Tool::Line);
+    color(RED);
+    let x = label.center().x;
+    drag(
+        session,
+        cx,
+        Point::new(x, label.top() - 10.0),
+        Point::new(x, at(0.0, 128.0).y),
+    );
+    with(session, cx, |s, _| s.selected = None);
+    color(BLUE);
+    settings(&|st| {
+        st.dashed = true;
+        st.arrow_start = true;
+    });
+    drag(session, cx, at(300.0, 318.0), at(496.0, 318.0));
+    settings(&|st| {
+        st.dashed = false;
+        st.arrow_start = false;
+    });
+    tool(Tool::Text);
+    settings(&|st| {
+        st.text_background = false;
+        st.primary = BLUE;
+        st.set_size(Tool::Text, 18.0);
+    });
+    text(at(364.0, 330.0), "196 px");
+
+    // Right: secrets hidden with blur and pixelation, and a hand-drawn check.
+    settings(&|st| {
+        st.text_background = true;
+        st.background_color = SHADE;
+        st.primary = WHITE;
+        st.set_size(Tool::Text, 20.0);
+    });
+    let key = text(at(548.0, 40.0), "Token: sk_51Hc9Qx");
+    let email = text(at(548.0, 124.0), "Email: jane@acme.io");
+    tool(Tool::Blur);
+    settings(&|st| st.set_size(Tool::Blur, 8.0));
+    cover(key, 0.38);
+    tool(Tool::Obfuscate);
+    settings(&|st| st.set_size(Tool::Obfuscate, 8.0));
+    cover(email, 0.31);
+    tool(Tool::Pen);
+    color(GREEN);
+    settings(&|st| {
+        st.set_size(Tool::Pen, 8.0);
+        st.pen_pattern = StrokePattern::Solid;
+    });
+    stroke(
+        vec![at(574.0, 268.0), at(604.0, 300.0), at(664.0, 222.0)],
+        false,
+    );
+    color(ORANGE);
+    settings(&|st| {
+        st.set_size(Tool::Pen, 4.0);
+        st.pen_pattern = StrokePattern::Dotted;
+    });
+    stroke(
+        (0..=120)
+            .map(|i| {
+                let t = i as f32 / 120.0 * std::f32::consts::TAU;
+                at(620.0 + 100.0 * t.cos(), 262.0 + 66.0 * t.sin())
+            })
+            .collect(),
+        false,
+    );
+
     with(session, cx, |s, cx| {
-        s.set_tool(Tool::Text, cx);
-        let red = s.settings.primary;
-        s.update_settings(cx, |st| {
-            st.text_background = true;
-            st.background_color = red;
-            st.primary = Color::rgb(0xffffff);
-        });
-        s.pointer_down(at(150.0, 300.0), 1, false, cx);
-        s.pointer_up(cx);
-        s.type_text("Crabshot", cx);
-        s.finish_text(cx);
         s.selected = None;
-        s.update_settings(cx, |st| st.primary = red);
         s.set_tool(Tool::Line, cx);
     });
     log::info!("selftest: readme scene ready");

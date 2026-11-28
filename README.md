@@ -12,7 +12,7 @@ written in Rust with [GPUI](https://github.com/zed-industries/zed/tree/main/crat
 framework behind the Zed editor.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="A selected region with annotations and the tool bars, next to the settings window">
+  <img src="assets/screenshot.png" alt="A selected region showing each annotation tool, with the tool bars beside it">
 </p>
 
 ## Platforms

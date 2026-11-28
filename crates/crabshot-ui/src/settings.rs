@@ -6,8 +6,8 @@ use gpui::{
     ElementId, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, OperatingSystem, ParentElement as _, PathPromptOptions, Render,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, div, img,
-    prelude::FluentBuilder as _, px, size, svg,
+    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowDecorations, WindowOptions,
+    div, img, prelude::FluentBuilder as _, px, size, svg,
 };
 
 use crate::{
@@ -17,8 +17,13 @@ use crate::{
     theme,
 };
 
+/// Windows draws the window's shadow, border and rounded corners itself, and can't make a
+/// margin around the frame truly transparent, so there the frame fills the window.
+const NATIVE_FRAME: bool = cfg!(windows);
 /// Transparent margin around the frame, where its shadow is drawn.
-const SHADOW: f32 = 12.0;
+const SHADOW: f32 = if NATIVE_FRAME { 0.0 } else { 12.0 };
+/// The frame's own border, top and bottom (or left and right).
+const FRAME_BORDERS: f32 = if NATIVE_FRAME { 0.0 } else { 2.0 };
 const WIDTH: f32 = 400.0;
 const TITLE_BAR: f32 = 26.0;
 const PAD: f32 = 8.0;
@@ -47,7 +52,7 @@ fn frame_height() -> f32 {
         + shortcut_rows * ROW
         + (shortcut_rows - 1.0) * ROW_GAP
         + 6.0 * ROW_GAP;
-    TITLE_BAR + 1.0 + PAD * 2.0 + column + 2.0
+    TITLE_BAR + 1.0 + PAD * 2.0 + column + FRAME_BORDERS
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -111,7 +116,11 @@ pub fn open_settings(
         is_resizable: false,
         is_minimizable: false,
         app_id: Some("dev.crabshot.Crabshot".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
+        window_background: if NATIVE_FRAME {
+            WindowBackgroundAppearance::Opaque
+        } else {
+            WindowBackgroundAppearance::Transparent
+        },
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
@@ -290,6 +299,9 @@ impl Render for SettingsView {
             .justify_between()
             .border_b_1()
             .border_color(theme::border())
+            // Wayland and X11 move the window from a press; Windows moves it when the
+            // area hit-tests as a caption, and does nothing for `start_window_move`.
+            .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .child(
                 div()
@@ -464,16 +476,23 @@ impl Render for SettingsView {
                     ),
             );
 
+        let mut surface = theme::surface();
+        if NATIVE_FRAME {
+            // Nothing shows through an opaque window, except a light backing on Windows.
+            surface.a = 1.0;
+        }
         let frame = div()
             .size_full()
             .flex()
             .flex_col()
-            .rounded_lg()
             .overflow_hidden()
-            .bg(theme::surface())
-            .border_1()
-            .border_color(theme::border())
-            .shadow_md()
+            .bg(surface)
+            .when(!NATIVE_FRAME, |d| {
+                d.rounded_lg()
+                    .border_1()
+                    .border_color(theme::border())
+                    .shadow_md()
+            })
             .child(title_bar)
             .child(
                 div()

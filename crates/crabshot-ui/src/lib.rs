@@ -8,6 +8,8 @@ mod settings;
 mod theme;
 mod toolbar;
 mod tools;
+#[cfg(windows)]
+mod win32;
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
@@ -31,7 +33,7 @@ pub use config::{Config, DEFAULT_CAPTURE_KEY, SHORTCUTS, Shortcut, ThemeChoice, 
 pub use session::{Control, Session, SessionEvent};
 pub use settings::{AppInfo, GlobalHotkey, SettingsEvent, SettingsView, open_settings};
 pub use theme::set_screen_dim;
-pub use tools::{ColorSlot, HIGHLIGHT_COLORS, Toggle, Tool};
+pub use tools::{ColorSlot, HIGHLIGHT_COLORS, Toggle, Tool, ToolSettings};
 
 use overlay::OverlayView;
 use session::SharedRenderer;
@@ -258,15 +260,29 @@ impl Overlay {
                 // Only one overlay can be the active window; don't throttle the others.
                 inactive_frame_interval: None,
                 kind,
+                // On Windows, a resizable borderless window gets a resize strip along its
+                // top edge.
+                is_resizable: false,
+                is_movable: false,
                 ..Default::default()
             };
             let session = session.clone();
             let font = font.clone();
+            #[cfg(windows)]
+            let mut hwnd = None;
             let handle = cx
-                .open_window(options, move |window, cx| {
+                .open_window(options, |window, cx| {
+                    #[cfg(windows)]
+                    {
+                        hwnd = win32::hwnd(window);
+                    }
                     cx.new(|cx| OverlayView::new(session, index, font, started, window, cx))
                 })
                 .with_context(|| format!("opening overlay on {name}"))?;
+            #[cfg(windows)]
+            if let Some(hwnd) = hwnd {
+                win32::cover_monitor(hwnd, cx);
+            }
             log::debug!("opened overlay {index} for {name} on {display_id:?}");
             windows.push(handle.into());
         }

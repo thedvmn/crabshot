@@ -1041,10 +1041,12 @@ dependencies = [
  "gpui",
  "image",
  "log",
+ "raw-window-handle",
  "serde",
  "tiny-skia",
  "toml 0.8.23",
  "uuid",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -266,17 +266,14 @@ impl Render for OverlayView {
                             }
                         });
                         paint_dim_around(window, bounds, sel_b, dim);
-                        window.paint_quad(outline(
-                            sel_b,
-                            theme::selection_border(),
-                            BorderStyle::Solid,
-                        ));
+                        paint_dashed_outline(window, sel_b, theme::selection_border());
                         for at in &selection_handles {
                             let at = *at + bounds.origin;
                             window.paint_quad(
-                                fill(handle_quad(at, 4.0), theme::handle_fill())
+                                fill(handle_quad(at, 4.5), theme::handle_fill())
                                     .border_widths(px(1.5))
-                                    .border_color(theme::selection_border()),
+                                    .border_color(theme::selection_border())
+                                    .corner_radii(px(4.5)),
                             );
                         }
                     }
@@ -361,6 +358,37 @@ impl Render for OverlayView {
         root.child(scene)
             .children(readout)
             .when_some(bars, |d, bars| d.children(bars))
+    }
+}
+
+/// A 1px dashed line just inside `b`. GPUI's dashed borders make dashes twice the border's
+/// width, which at 1px reads as dots; these are longer, and each edge starts with a dash at
+/// its corner so the corners stay closed.
+fn paint_dashed_outline(window: &mut Window, b: Bounds<Pixels>, color: gpui::Rgba) {
+    const DASH: f32 = 6.0;
+    const GAP: f32 = 4.0;
+    const WIDTH: f32 = 1.0;
+    let (left, top) = (f32::from(b.origin.x), f32::from(b.origin.y));
+    let (width, height) = (f32::from(b.size.width), f32::from(b.size.height));
+    // (x, y, length, horizontal) for top, bottom, left and right.
+    let edges = [
+        (left, top, width, true),
+        (left, top + height - WIDTH, width, true),
+        (left, top, height, false),
+        (left + width - WIDTH, top, height, false),
+    ];
+    for (x, y, length, horizontal) in edges {
+        let mut at = 0.0;
+        while at < length {
+            let dash = DASH.min(length - at);
+            let (origin, extent) = if horizontal {
+                (point(px(x + at), px(y)), size(px(dash), px(WIDTH)))
+            } else {
+                (point(px(x), px(y + at)), size(px(WIDTH), px(dash)))
+            };
+            window.paint_quad(fill(Bounds::new(origin, extent), color));
+            at += DASH + GAP;
+        }
     }
 }
 
