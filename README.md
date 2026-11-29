@@ -55,6 +55,14 @@ They end up in `dist/`. The tarball has an `install.sh` that installs into `~/.l
 the AppImage installs its menu entry with `--install`. The *Release* workflow on GitHub
 builds the same files on Ubuntu 22.04, so they run on older distributions too.
 
+On Windows, `.\scripts\package-windows.ps1` builds an installer,
+`dist\Crabshot-<version>-x86_64.msi`, for 64-bit Windows 10 and newer. It needs the .NET
+SDK (`winget install Microsoft.DotNet.SDK.10`) to fetch WiX, the installer toolkit. The
+installer puts Crabshot in Program Files and the Start menu, asks whether it should start
+when you sign in, and offers to launch it at the end. You uninstall it from Settings >
+Apps. For a silent install, run `msiexec /i Crabshot-<version>-x86_64.msi /qn`, and add
+`AUTOSTART=0` to leave out starting at sign-in.
+
 ## Using it
 
 ```sh

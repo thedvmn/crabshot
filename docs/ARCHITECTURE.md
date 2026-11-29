@@ -221,7 +221,7 @@ The app registers a list of actions (`Capture`, and later others such as
 | **Portal `GlobalShortcuts`** (ashpd) | KDE ≥ 5.27, GNOME ≥ 48, Hyprland | The only sanctioned way on Wayland. The user confirms or edits the binding in a system dialog: we suggest a key but can't force one. Needs a stable app ID from the `.desktop` file plus the host portal registry or a systemd scope. |
 | **X11 `XGrabKey`** (x11rb) | X11 | Grab on the root window, including NumLock/CapsLock modifier variants. |
 | **External command** | Always | `crabshot capture` via IPC. The documented fallback for compositors without the portal. |
-| **`RegisterHotKey`** | Windows | **Written, not yet run on Windows.** Unlike the portal, the app chooses the key. The settings page records it like an overlay shortcut (`GlobalHotkey::editable`) and stores it as `capture_key` (default Ctrl+Shift+PrtSc). A key another app holds is reported in settings. GPUI on Windows has no name for PrtSc, and Windows sends only its key-up, so PrtSc combinations can't be recorded in settings, only kept as the default or set in the config file. |
+| **`RegisterHotKey`** | Windows | **Written, not yet run on Windows.** Unlike the portal, the app chooses the key. The settings page records it like an overlay shortcut (`GlobalHotkey::editable`) and stores it as `capture_key` (default Ctrl+Shift+PrtSc). A key another app holds is reported in settings. GPUI on Windows has no name for PrtSc or Pause, and Windows sends only PrtSc's key-up, so GPUI never reports either. While the capture key is being recorded, a `WH_KEYBOARD_LL` hook (`win32::hook_unnamed_keys`) catches them when the settings window is in front and swallows the press, so it doesn't also open the Snipping Tool or fire the current shortcut. |
 
 On KDE, **Print** is bound to Spectacle by default. Onboarding must tell users
 to unbind it.
@@ -824,10 +824,32 @@ annotations need high-contrast colors on any screenshot.
     because the mounted path changes every run and the portal needs the entry.
   - `SHA256SUMS`.
 
-  `.github/workflows/release.yml` runs the script by hand
-  (`workflow_dispatch`) in an `ubuntu:22.04` container, for a glibc 2.35
-  baseline. Given a tag matching `Cargo.toml`'s version, it attaches the files
-  to a draft release.
+- **The Windows installer** comes from `scripts/package-windows.ps1`, which
+  builds `dist/Crabshot-<version>-x86_64.msi` from
+  `packaging/windows/crabshot.wxs` with WiX. The version is pinned to 6.0.2,
+  because v7 and later require accepting the OSMF EULA. The script uses a
+  `wix` on `PATH`, or installs one as a .NET tool into `target/tools`. From
+  `assets/icon-128.png` it also draws the `.ico` and the setup's two pictures,
+  which replace WiX's red ones: the logo on the app's dark surface for the
+  first and last pages, and the logo at the right of the banner on the others.
+  - **Scope.** The install is per machine, into Program Files, with a Start
+    menu shortcut and an entry in the installed apps list. The install folder
+    is kept in `HKLM\Software\Crabshot` so upgrades reuse it.
+  - **Start at sign-in** is a checkbox in the setup, on by default. It writes
+    `HKCU\...\CurrentVersion\Run\Crabshot` for the installing user. An upgrade
+    keeps the current choice, and `AUTOSTART=0` turns it off for a quiet
+    install.
+  - **Replacing a running copy.** Before checking for files in use, the
+    installer runs `crabshot quit`. On Windows, `quit` waits up to 10 s for the
+    daemon to exit, so the exe is free when the files are replaced.
+  - **The C runtime is linked statically** (`.cargo/config.toml`), so the exe
+    doesn't need the Visual C++ Redistributable.
+
+  `.github/workflows/release.yml` runs both scripts by hand
+  (`workflow_dispatch`). The Linux build runs in an `ubuntu:22.04` container,
+  for a glibc 2.35 baseline, and the Windows build on `windows-latest`. Given a
+  tag matching `Cargo.toml`'s version, it attaches the files and one
+  `SHA256SUMS` to a draft release.
 - **Flatpak** comes later. It loses the KWin backend, leaving the portal and
   possibly the ext/wlr protocols.
 

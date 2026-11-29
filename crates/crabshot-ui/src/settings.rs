@@ -86,8 +86,11 @@ pub struct SettingsView {
     info: AppInfo,
     default_save_dir: PathBuf,
     hotkey: Rc<dyn Fn() -> GlobalHotkey>,
-    /// The shortcut waiting for its new key.
+    /// The shortcut waiting for its new key. Change it with `set_recording`.
     recording: Option<&'static str>,
+    /// Listens for Print Screen and Pause while the capture shortcut is recorded.
+    #[cfg(windows)]
+    key_hook: Option<gpui::Task<()>>,
     focus: FocusHandle,
     font: SharedString,
 }
@@ -135,6 +138,8 @@ pub fn open_settings(
                 default_save_dir,
                 hotkey,
                 recording: None,
+                #[cfg(windows)]
+                key_hook: None,
                 focus,
                 font,
             }
@@ -178,23 +183,71 @@ impl SettingsView {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let plain_escape = keystroke.key == "escape" && !keystroke.modifiers.modified();
-        match self.recording.take() {
-            Some(_) if plain_escape => {}
-            Some(CAPTURE_KEY) => {
-                self.config
-                    .set_capture_key(&keystroke.unparse(OperatingSystem::Linux));
-                self.changed(cx);
-            }
+        match self.recording {
             Some(id) => {
-                self.config
-                    .set_key(id, &keystroke.unparse(OperatingSystem::Linux));
-                self.changed(cx);
+                if !plain_escape {
+                    self.record(id, &keystroke.unparse(OperatingSystem::Linux), cx);
+                }
+                self.set_recording(None, window, cx);
             }
             None if plain_escape => window.remove_window(),
             None => return,
         }
         cx.stop_propagation();
+    }
+
+    fn record(&mut self, id: &'static str, key: &str, cx: &mut Context<Self>) {
+        if id == CAPTURE_KEY {
+            self.config.set_capture_key(key);
+        } else {
+            self.config.set_key(id, key);
+        }
+        self.changed(cx);
+    }
+
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn set_recording(
+        &mut self,
+        id: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.recording = id;
+        #[cfg(windows)]
+        self.hook_unnamed_keys(window, cx);
         cx.notify();
+    }
+
+    /// The capture shortcut can be Print Screen or Pause, which GPUI never reports on
+    /// Windows, so a keyboard hook listens for them while it is recorded. The overlay
+    /// shortcuts don't need it: GPUI handles every key in the overlay.
+    #[cfg(windows)]
+    fn hook_unnamed_keys(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.recording != Some(CAPTURE_KEY) {
+            self.key_hook = None;
+            return;
+        }
+        if self.key_hook.is_some() {
+            return;
+        }
+        let Some((hook, keys)) =
+            crate::win32::hwnd(window).and_then(crate::win32::hook_unnamed_keys)
+        else {
+            return;
+        };
+        self.key_hook = Some(cx.spawn(async move |this, cx| {
+            let _hook = hook;
+            if let Ok(key) = keys.recv().await {
+                this.update(cx, |this, cx| {
+                    this.record(CAPTURE_KEY, &key, cx);
+                    this.recording = None;
+                    // Drops this task, and with it the hook, once it yields.
+                    this.key_hook = None;
+                    cx.notify();
+                })
+                .ok();
+            }
+        }));
     }
 
     fn shortcut_row(&self, shortcut: &Shortcut, cx: &mut Context<Self>) -> AnyElement {
@@ -215,9 +268,9 @@ impl SettingsView {
                 button(id, label, recording)
                     .w(px(KEY_WIDTH))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.recording = (this.recording != Some(id)).then_some(id);
+                        let id = (this.recording != Some(id)).then_some(id);
+                        this.set_recording(id, window, cx);
                         window.focus(&this.focus, cx);
-                        cx.notify();
                     })),
             )
             .into_any_element()
@@ -392,9 +445,9 @@ impl Render for SettingsView {
                     button("configure-global", "Change…", recording_capture).on_click(cx.listener(
                         move |this, _, window, cx| {
                             if editable {
-                                this.recording = (!recording_capture).then_some(CAPTURE_KEY);
+                                let id = (!recording_capture).then_some(CAPTURE_KEY);
+                                this.set_recording(id, window, cx);
                                 window.focus(&this.focus, cx);
-                                cx.notify();
                             } else {
                                 cx.emit(SettingsEvent::ConfigureGlobalHotkey);
                             }
@@ -415,8 +468,8 @@ impl Render for SettingsView {
             )
             .when(!self.config.keys.is_empty(), |d| {
                 d.child(button("reset-keys", "Reset", false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.recording = None;
+                    |this, _, window, cx| {
+                        this.set_recording(None, window, cx);
                         this.config.reset_keys();
                         this.changed(cx);
                     },

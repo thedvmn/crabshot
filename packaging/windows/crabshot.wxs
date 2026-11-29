@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer (WiX v6). scripts/package-windows.ps1 builds it and defines
+  Version, ExePath, IconPath, DialogBmp and BannerBmp.
+
+  Installs per machine into Program Files, with a Start menu entry and an entry in the
+  installed apps list. The setup asks whether Crabshot should start at sign-in (a value
+  under the user's HKCU Run key) and offers to launch it when it finishes.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Never change the UpgradeCode: a newer installer uses it to find and replace this one. -->
+  <Package Name="Crabshot" Manufacturer="Crabshot" Version="$(var.Version)"
+           UpgradeCode="89E1E65A-4617-4FC2-89BC-FE1F0FAC3912" Scope="perMachine">
+    <!-- Same-version upgrades let a rebuilt package of an unchanged version replace the
+         installed one instead of being refused. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- CurrentMajorVersionNumber exists from Windows 10 on. VersionNT can't tell, since
+         Windows reports 8.1 to the installer. -->
+    <Property Id="WINDOWS_MAJOR">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentMajorVersionNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWS_MAJOR" Message="[ProductName] needs Windows 10 or newer." />
+
+    <Icon Id="crabshot.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="crabshot.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/thedvmn/crabshot" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Crabshot" />
+    </StandardDirectory>
+
+    <!-- An upgrade installs into the folder the previous version was installed into. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Root="HKLM" Key="Software\Crabshot" Name="InstallDir" Type="raw" />
+    </Property>
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="CrabshotExe" Source="$(var.ExePath)" Name="crabshot.exe" KeyPath="yes">
+          <Shortcut Name="Crabshot" Description="Take and annotate screenshots"
+                    Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER"
+                    Icon="crabshot.ico" Advertise="no" />
+        </File>
+      </Component>
+
+      <Component Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKLM" Key="Software\Crabshot" Name="InstallDir"
+                       Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Autostart" Directory="INSTALLFOLDER" Condition="AUTOSTART = 1">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="Crabshot" Type="string" Value="&quot;[#CrabshotExe]&quot;" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!--
+      Start at sign-in: on by default, and an upgrade keeps the current choice. AUTOSTART=0
+      on the msiexec command line turns it off for a quiet install.
+
+      The defaults are applied once, in whichever sequence runs first, so the execute
+      sequence doesn't overwrite what was picked in the dialog.
+    -->
+    <Property Id="AUTOSTART" Secure="yes" />
+    <Property Id="AUTOSTART_PREVIOUS" Secure="yes">
+      <RegistrySearch Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                      Name="Crabshot" Type="raw" />
+    </Property>
+    <Property Id="AUTOSTART_DEFAULTED" Secure="yes" />
+    <SetProperty Id="AUTOSTART" Value="1" After="AppSearch" Sequence="both"
+                 Condition="NOT AUTOSTART_DEFAULTED AND NOT AUTOSTART AND (NOT WIX_UPGRADE_DETECTED OR AUTOSTART_PREVIOUS)" />
+    <SetProperty Id="AUTOSTART_DEFAULTED" Value="1" After="SetAUTOSTART" Sequence="both" />
+
+    <!--
+      A running Crabshot holds its exe open, so before checking for files in use, ask it to
+      quit. `crabshot quit` waits for it to exit, and fails harmlessly if none is running.
+    -->
+    <Property Id="INSTALLED_EXE">
+      <RegistrySearch Root="HKLM" Key="Software\Crabshot" Name="InstallDir" Type="directory">
+        <FileSearch Name="crabshot.exe" />
+      </RegistrySearch>
+    </Property>
+    <CustomAction Id="QuitCrabshot" Property="INSTALLED_EXE" ExeCommand="quit"
+                  Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="QuitCrabshot" Before="InstallValidate" Condition="INSTALLED_EXE" />
+    </InstallExecuteSequence>
+
+    <!-- The finish page's "Launch Crabshot" checkbox, checked by default. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Crabshot" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#CrabshotExe]" />
+    <CustomAction Id="LaunchCrabshot" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec"
+                  Impersonate="yes" Return="ignore" />
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="CrabshotUI" />
+    <!-- The logo in place of WiX's red pictures: the side panel of the first and last
+         pages, and the banner along the top of the others. -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
+  </Package>
+
+  <!--
+    WixUI_InstallDir without the license page, plus a page for the startup choice:
+    Welcome, install folder, startup, ready to install, progress, finish.
+  -->
+  <Fragment>
+    <UI Id="CrabshotUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="CheckTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="3" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="StartupDlg" Order="4" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="CheckTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="3" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="4" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="StartupDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchCrabshot" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <!-- Laid out like the stock InstallDirDlg. -->
+      <Dialog Id="StartupDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="Choose whether [ProductName] starts when you sign in." />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Startup" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+
+        <Control Id="Explanation" Type="Text" X="20" Y="60" Width="330" Height="40" NoPrefix="yes"
+                 Text="[ProductName] waits in the notification area for the capture shortcut (Ctrl+Shift+Print Screen by default), so it has to be running to take screenshots." />
+        <Control Id="AutostartCheckBox" Type="CheckBox" X="20" Y="105" Width="330" Height="17"
+                 Property="AUTOSTART" CheckBoxValue="1" Text="&amp;Start [ProductName] when I sign in to Windows" />
+        <Control Id="Hint" Type="Text" X="20" Y="130" Width="330" Height="30" NoPrefix="yes"
+                 Text="You can change this later under Settings &gt; Apps &gt; Startup." />
+      </Dialog>
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

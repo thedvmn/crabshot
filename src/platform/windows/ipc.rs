@@ -6,10 +6,11 @@ use async_channel::Sender;
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LPARAM, LRESULT, WPARAM,
+            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LPARAM, LRESULT,
+            WAIT_OBJECT_0, WPARAM,
         },
-        System::Threading::CreateMutexW,
-        UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP},
+        System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+        UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_APP},
     },
     core::w,
 };
@@ -18,6 +19,7 @@ use super::window;
 use crate::Command;
 
 const CLASS: &str = "dev.crabshot.Crabshot.Daemon";
+const QUIT_TIMEOUT_MS: u32 = 10_000;
 
 pub enum Method {
     Capture,
@@ -71,10 +73,28 @@ pub fn serve(commands: Sender<Command>) -> Result<Server> {
     Ok(server)
 }
 
+/// For `Quit`, also waits for the daemon to exit, because the installer runs `crabshot
+/// quit` before replacing the exe, which it can't do while the exe is running.
 pub fn send(method: Method) -> Result<()> {
     let hwnd = unsafe { FindWindowW(&windows::core::HSTRING::from(CLASS), None) }
         .context("crabshot is not running")?;
-    unsafe { PostMessageW(Some(hwnd), method.message(), WPARAM(0), LPARAM(0)) }
-        .context("sending to the running crabshot")?;
-    Ok(())
+    // Opened before posting, so the process can't exit and its id be reused in between.
+    let process = matches!(method, Method::Quit)
+        .then(|| {
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok()
+        })
+        .flatten();
+    let posted = unsafe { PostMessageW(Some(hwnd), method.message(), WPARAM(0), LPARAM(0)) }
+        .context("sending to the running crabshot");
+    if let Some(process) = process {
+        if posted.is_ok()
+            && unsafe { WaitForSingleObject(process, QUIT_TIMEOUT_MS) } != WAIT_OBJECT_0
+        {
+            log::warn!("crabshot did not exit within {QUIT_TIMEOUT_MS} ms");
+        }
+        unsafe { CloseHandle(process) }.ok();
+    }
+    posted
 }

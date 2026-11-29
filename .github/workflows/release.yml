@@ -50,9 +50,32 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner has rustup and the .NET SDK, which the script uses to fetch WiX.
+      - name: Install Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
+
+      # The release job writes one SHA256SUMS for every file.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crabshot-windows-x86_64
+          path: dist/*.msi
+          if-no-files-found: error
+
   release:
     name: Draft release
-    needs: linux
+    needs: [linux, windows]
     if: inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
@@ -74,6 +97,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Write SHA256SUMS for all files
+        run: |
+          cd dist
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
 
       - name: Create or update the draft release
         env:

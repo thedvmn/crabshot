@@ -18,8 +18,14 @@ tiny-skia.workspace = true
 uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+async-channel = "2.5"
 raw-window-handle = "0.6"
-windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 toml.workspace = true
