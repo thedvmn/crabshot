@@ -23,21 +23,23 @@ framework behind the Zed editor.
 | Linux, Hyprland (Wayland) | ❌ | ✅ |
 | Linux, GNOME (Wayland) | ❌ | ✅ |
 | Linux, MATE and other X11 desktops | ❌ | ✅ |
-| Windows | ❌ | ✅ |
+| Windows 10 and 11 (64-bit) | ✅ | ✅ |
 | macOS | ❌ | ✅ |
 
-KDE Plasma on Wayland is the only platform it has been tested on. Hyprland should mostly
-work already, but nobody has tried it yet. GNOME still needs a different overlay window
-and clipboard path, and X11 needs its own capture and shortcut code. The Windows capture,
-shortcut and tray code is written but hasn't been run on Windows yet.
+It has been tested on KDE Plasma on Wayland and on Windows 11. Windows 10 should work
+too, but nobody has tried it yet, and the same goes for Hyprland. GNOME still needs a
+different overlay window and clipboard path, and X11 needs its own capture and shortcut
+code.
 
 ## Building
 
 There are no releases yet. Crabshot is in active development, so for now you build it
-from source.
+from source. You need a recent Rust toolchain (the exact version is pinned in
+`rust-toolchain.toml`).
 
-You need a recent Rust toolchain (the exact version is pinned in `rust-toolchain.toml`)
-and the usual development packages for Wayland, xkbcommon and Vulkan.
+### Linux
+
+You also need the usual development packages for Wayland, xkbcommon and Vulkan.
 
 ```sh
 cargo build --release
@@ -55,26 +57,47 @@ They end up in `dist/`. The tarball has an `install.sh` that installs into `~/.l
 the AppImage installs its menu entry with `--install`. The *Release* workflow on GitHub
 builds the same files on Ubuntu 22.04, so they run on older distributions too.
 
-On Windows, `.\scripts\package-windows.ps1` builds an installer,
-`dist\Crabshot-<version>-x86_64.msi`, for 64-bit Windows 10 and newer. It needs the .NET
+### Windows
+
+You also need the Visual Studio Build Tools with the "Desktop development with C++"
+workload, which Rust uses to link.
+
+```powershell
+cargo build --release
+```
+
+To build the installer, run `.\scripts\package-windows.ps1`. It writes
+`dist\Crabshot-<version>-x86_64.msi`, for 64-bit Windows 10 and newer, and needs the .NET
 SDK (`winget install Microsoft.DotNet.SDK.10`) to fetch WiX, the installer toolkit. The
-installer puts Crabshot in Program Files and the Start menu, asks whether it should start
-when you sign in, and offers to launch it at the end. You uninstall it from Settings >
-Apps. For a silent install, run `msiexec /i Crabshot-<version>-x86_64.msi /qn`, and add
-`AUTOSTART=0` to leave out starting at sign-in.
+*Release* workflow on GitHub builds the same file.
+
+The installer puts Crabshot in Program Files and the Start menu, asks whether it should
+start when you sign in, and offers to launch it at the end. You uninstall it from
+Settings > Apps. For a silent install, run `msiexec /i Crabshot-<version>-x86_64.msi /qn`,
+and add `AUTOSTART=0` to leave out starting at sign-in.
 
 ## Using it
 
 ```sh
-./target/release/crabshot            # start in the background (tray icon + shortcut)
-./target/release/crabshot capture    # take a screenshot now
-./target/release/crabshot settings   # open the settings
-./target/release/crabshot quit       # stop it
+crabshot            # start in the background (tray icon + shortcut)
+crabshot capture    # take a screenshot now
+crabshot settings   # open the settings
+crabshot quit       # stop it
 ```
 
-The first time it starts, your desktop asks you to confirm the capture shortcut
-(Ctrl+Shift+Print by default). If your desktop has no global shortcut support, bind
-`crabshot capture` to a key in its own keyboard settings instead.
+From a build, that's `./target/release/crabshot` (`.\target\release\crabshot.exe` on
+Windows). On Windows, the installer adds a Start menu entry that starts it in the
+background.
+
+The capture shortcut is Ctrl+Shift+Print by default.
+
+- **Linux:** the first time Crabshot starts, your desktop asks you to confirm the
+  shortcut. If your desktop has no global shortcut support, bind `crabshot capture` to a
+  key in its own keyboard settings instead.
+- **Windows:** Crabshot registers the shortcut itself, and you change it in the
+  settings. If another app already uses the key, the settings say so. To use Print
+  Screen on its own on Windows 11, first turn off *Use the Print screen key to open
+  screen capture* under Settings > Accessibility > Keyboard.
 
 In the overlay, Ctrl+C or Enter copies and closes, Ctrl+S saves, Ctrl+Z undoes and Esc
 backs out one step at a time. The tool letters (R, E, L, P, H, T, B, O, N) pick a tool, and
