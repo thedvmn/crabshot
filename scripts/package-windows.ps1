@@ -145,7 +145,8 @@ function Get-Wix([string]$ToolDir) {
         throw "WiX $WixVersion is needed. Install the .NET SDK (winget install Microsoft.DotNet.SDK.10) so this script can fetch it, or put wix $WixVersion on PATH."
     }
     if (Test-Path $ToolDir) { Remove-Item -Recurse -Force $ToolDir }
-    Invoke-Native dotnet tool install wix --version $WixVersion --tool-path $ToolDir
+    # To the console, or its output would be returned along with the path.
+    Invoke-Native dotnet tool install wix --version $WixVersion --tool-path $ToolDir | Out-Host
     $wix
 }
 

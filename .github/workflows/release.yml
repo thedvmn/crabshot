@@ -25,7 +25,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential ca-certificates cmake curl git pkg-config \
+            build-essential ca-certificates cmake curl file git pkg-config \
             libfontconfig-dev libfreetype-dev libvulkan-dev libwayland-dev \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
 
